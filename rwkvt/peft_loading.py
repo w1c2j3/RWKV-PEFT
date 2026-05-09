@@ -82,6 +82,8 @@ def load_peft_model(args: TrainingArgs):
         model = get_peft_model(model, peft_config)
         model.print_trainable_parameters()
         model = RWKV(args, model=model)
+    else:
+        model = RWKV(args, model=model)
 
 
     return args, model

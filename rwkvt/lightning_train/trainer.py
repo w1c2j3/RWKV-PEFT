@@ -184,8 +184,14 @@ class train_callback(pl.Callback):
                     print("🚧 正在创建临时副本进行合并保存……")
                     model_copy = copy.deepcopy(pl_module.model).to("cpu")  # 不占用显存
 
-                    model_copy.merge_and_unload()
-                    to_save_dict = {k.replace("base_model.model.", ""): v for k, v in model_copy.state_dict().items()}
+                    merged_model = model_copy.merge_and_unload()
+                    to_save_dict = {}
+                    for key, value in merged_model.state_dict().items():
+                        clean_key = key
+                        for prefix in ("base_model.model.", "model."):
+                            if clean_key.startswith(prefix):
+                                clean_key = clean_key[len(prefix):]
+                        to_save_dict[clean_key] = value
                     merged_path = f"{args.proj_dir}/rwkv-{args.epoch_begin + trainer.current_epoch}.pth"
                     torch.save(to_save_dict, merged_path)
 
@@ -240,4 +246,3 @@ def generate_init_weight(model, init_weight_name):
     if model.args.my_pile_stage == 1:
         print("Done. Now go for stage 2.")
         exit(0)
-

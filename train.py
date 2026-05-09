@@ -124,7 +124,6 @@ if __name__ == "__main__":
     #acc_grad_batchs
     parser.add_argument("--avg_loss", default=0, type=int)
 
-
     parser.add_argument("--sft_field", default=None, type=str, nargs='+', help='List of fields for SFT')
     parser.add_argument("--sft_split", default="train", type=str)
 
