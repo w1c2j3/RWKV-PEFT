@@ -3,11 +3,12 @@ import argparse
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 
 ANSWER_RE = re.compile(r"[A-J]")
-THINK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL | re.IGNORECASE)
+THINK_RE = re.compile(r"<think(?:ing)?>(.*?)</think(?:ing)?>", re.DOTALL | re.IGNORECASE)
 
 FORMAT_SELF_CHECK_TRIGGERS = (
     "输出规则",
@@ -38,7 +39,12 @@ def parse_args() -> argparse.Namespace:
             "Assistant: <think><clean reasoning></think><answer>."
         )
     )
-    parser.add_argument("--input-path", required=True, help="Input structured jsonl.")
+    parser.add_argument(
+        "--input-path",
+        required=True,
+        action="append",
+        help="Input structured SFT json/jsonl path. Can be repeated.",
+    )
     parser.add_argument("--output-path", required=True, help="Output structured jsonl.")
     parser.add_argument(
         "--text-only-output-path",
@@ -46,6 +52,12 @@ def parse_args() -> argparse.Namespace:
         help='Optional jsonl output with only {"text": "..."} rows.',
     )
     parser.add_argument("--summary-path", default="", help="Optional summary json path.")
+    parser.add_argument(
+        "--dedupe-key",
+        choices=["user", "task_id", "none"],
+        default="user",
+        help="Drop duplicate rows while combining inputs.",
+    )
     return parser.parse_args()
 
 
@@ -151,21 +163,53 @@ def write_jsonl(path: Path, rows: list[dict]) -> None:
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
 
 
-def main() -> int:
-    args = parse_args()
-    input_path = Path(args.input_path)
-    rows: list[dict] = []
+def load_json_rows(path: Path) -> list[dict]:
+    raw = path.read_text(encoding="utf-8").strip()
+    if not raw:
+        return []
+    if raw[0] == "[":
+        payload = json.loads(raw)
+        if not isinstance(payload, list):
+            raise TypeError(f"{path} must contain a JSON array")
+        return payload
 
-    with input_path.open("r", encoding="utf-8") as handle:
+    rows: list[dict] = []
+    with path.open("r", encoding="utf-8") as handle:
         for line_no, line in enumerate(handle, start=1):
-            raw = line.strip()
-            if not raw:
+            line = line.strip()
+            if not line:
                 continue
             try:
-                row = json.loads(raw)
-                rows.append(normalize_row(row))
+                rows.append(json.loads(line))
+            except json.JSONDecodeError as exc:
+                raise SystemExit(f"invalid jsonl line {line_no} in {path}: {exc}") from exc
+    return rows
+
+
+def main() -> int:
+    args = parse_args()
+    rows: list[dict] = []
+    seen: set[str] = set()
+    stats = Counter()
+
+    for raw_input_path in args.input_path:
+        input_path = Path(raw_input_path)
+        input_rows = load_json_rows(input_path)
+        stats["read_rows"] += len(input_rows)
+        for row_index, row in enumerate(input_rows, start=1):
+            try:
+                normalized = normalize_row(row)
             except Exception as exc:
-                raise SystemExit(f"line {line_no}: {exc}") from exc
+                raise SystemExit(f"{input_path}: row {row_index}: {exc}") from exc
+
+            if args.dedupe_key != "none":
+                key = str(normalized.get(args.dedupe_key, "")).strip()
+                if key and key in seen:
+                    stats["duplicate_rows"] += 1
+                    continue
+                if key:
+                    seen.add(key)
+            rows.append(normalized)
 
     output_path = Path(args.output_path)
     write_jsonl(output_path, rows)
@@ -174,10 +218,13 @@ def main() -> int:
         write_jsonl(Path(args.text_only_output_path), [{"text": row["text"]} for row in rows])
 
     summary = {
-        "input_path": str(input_path),
+        "input_paths": args.input_path,
         "output_path": str(output_path),
         "text_only_output_path": args.text_only_output_path,
+        "read_rows": stats["read_rows"],
+        "duplicate_rows": stats["duplicate_rows"],
         "written_rows": len(rows),
+        "dedupe_key": args.dedupe_key,
     }
     if args.summary_path:
         summary_path = Path(args.summary_path)

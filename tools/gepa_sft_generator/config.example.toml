@@ -1,0 +1,39 @@
+[input]
+dataset_path = "../../data/sft/source.jsonl"
+start_index = 0
+default_subject = "mmlu-pro/sft"
+
+[prompt]
+profile_path = "prompts/mmlu_pro_wrong_fix.toml"
+
+[generator]
+endpoint = "https://api.example.com/v1/chat/completions"
+model_name = "generator-model"
+api_key_env = "GEPA_GENERATOR_API_KEY"
+variant_count = 4
+generation_attempts = 4
+validate_generated_questions = true
+json_object_response = true
+validator_json_object_response = true
+max_completion_tokens = 8192
+enable_thinking = false
+
+[[answer_models]]
+endpoint = "https://api.example.com/v1/chat/completions"
+model_name = "answer-model"
+api_key_env = "GEPA_ANSWER_API_KEY"
+max_completion_tokens = 8192
+enable_thinking = true
+
+[output]
+jsonl_path = "../../data/generated/gepa_sft.jsonl"
+
+[run]
+resume = true
+request_timeout_seconds = 300
+disable_env_proxy = true
+force_http1 = true
+
+[concurrency]
+generate_requests = 4
+answer_requests = 16

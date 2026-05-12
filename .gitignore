@@ -7,3 +7,9 @@ web/page/merge_page.py
 web/cache.yml
 *.Identifier
 .venv/
+.codex/
+.idea/
+.env
+data/
+tools/gepa_sft_generator/target/
+tools/gepa_sft_generator/config.local.toml
